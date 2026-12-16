@@ -62,13 +62,25 @@ function parseImage(src) {
   }
 }
 
-// 記事内で最初の time が本体ツイート(引用ツイートより前に出る)
+// ツイートのユーザーIDとIDを、記事の中のリンクから取る。
+// 旧UI: 最初の time を囲むリンク / 新UI: time も data-testid も無いので、/ユーザー/status/ID のリンクから探す。
+// 画像のリンク(/photo/N)があれば、そのIDが本体ツイート(引用ツイートの画像と取り違えない)。
+const STATUS_RE = /^\/([^/?#]+)\/status\/(\d+)(\/(?:photo|video)\/\d+)?\/?(?:[?#].*)?$/;
 function getTweetRef(article) {
   const time = article.querySelector("time");
-  const a = time && time.closest("a");
-  const href = a && a.getAttribute("href");
-  const m = href && href.match(/^\/([^/]+)\/status\/(\d+)/);
-  return m ? { userId: m[1], tweetId: m[2] } : null;
+  const ta = time && time.closest("a");
+  const th = ta && ta.getAttribute("href");
+  const tm = th && th.match(STATUS_RE);
+  if (tm) return { userId: tm[1], tweetId: tm[2] };
+
+  let plain = null;
+  for (const a of article.querySelectorAll('a[href*="/status/"]')) {
+    const m = (a.getAttribute("href") || "").match(STATUS_RE);
+    if (!m) continue;
+    if (m[3]) return { userId: m[1], tweetId: m[2] }; // 画像・動画のリンク
+    if (!plain) plain = { userId: m[1], tweetId: m[2] };
+  }
+  return plain;
 }
 
 // 画像・動画の目印(Xの画面の作りが変わっても拾えるよう、いくつか並べる)
@@ -77,6 +89,7 @@ const MEDIA_SELECTOR = [
   '[data-testid="videoPlayer"]',
   '[data-testid="videoComponent"]',
   '[data-testid="previewInterstitial"]',
+  'img[src*="pbs.twimg.com/media/"]',
   "video",
 ].join(",");
 
@@ -91,16 +104,24 @@ function getTweetInfo(article) {
   if (!ref) return null;
   const m = [null, ref.userId, ref.tweetId];
 
+  // 画像: 旧UIは tweetPhoto の中、新UIは画像のリンク(/photo/N)の中。どちらも無ければ記事内の全部。
+  let imgEls = [...article.querySelectorAll('[data-testid="tweetPhoto"] img')];
+  if (!imgEls.length) {
+    imgEls = [...article.querySelectorAll('a[href*="/photo/"] img')].filter((i) => i.src.includes("pbs.twimg.com/media/"));
+  }
+  if (!imgEls.length) imgEls = [...article.querySelectorAll('img[src*="pbs.twimg.com/media/"]')];
+
   const seen = new Set();
   const images = [];
-  article.querySelectorAll('[data-testid="tweetPhoto"] img').forEach((img) => {
+  imgEls.forEach((img) => {
     const o = parseImage(img.src);
     if (o && !seen.has(o.base)) {
       seen.add(o.base);
       images.push(o);
     }
   });
-  const textEl = article.querySelector('[data-testid="tweetText"]');
+  // 本文: 旧UIは tweetText。新UIは lang 属性のある要素を探す(無ければ空)
+  const textEl = article.querySelector('[data-testid="tweetText"]') || article.querySelector("[lang]");
   const hasVideo = !!article.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]') || videoMap.has(m[2]);
   return { userId: m[1], tweetId: m[2], images, hasVideo, text: textEl ? textEl.innerText : "" };
 }
@@ -285,7 +306,8 @@ function addButton(article) {
 }
 
 function scan() {
-  document.querySelectorAll('article[data-testid="tweet"]').forEach(addButton);
+  // 旧UIは article[data-testid="tweet"]、新UIは data-testid の無い article
+  document.querySelectorAll("article").forEach(addButton);
 }
 
 let scanTimer = null;
