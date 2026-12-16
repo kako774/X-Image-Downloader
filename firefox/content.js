@@ -232,14 +232,19 @@ function scheduleAlign(btn, bar) {
 }
 
 function addButton(article) {
-  if (article.getAttribute(DONE_ATTR)) return;
   if (!hasMedia(article)) return;
 
   const groups = article.querySelectorAll('[role="group"]');
   const bar = groups[groups.length - 1];
   if (!bar) return; // アクションバーがまだ無い。次の監視で再試行
 
-  article.setAttribute(DONE_ATTR, "1");
+  // 「付けた」目印は、Xの画面の作り直しで消えることがある。
+  // そのため目印ではなく、記事の中に自分のボタンが実際にあるかで判断する(重複しない・消えたら付け直す)。
+  const mine = article.querySelectorAll("." + BTN_CLASS);
+  mine.forEach((b, i) => {
+    if (i > 0) b.remove(); // 余分な分は消す
+  });
+  if (mine.length) return;
 
   const btn = document.createElement("button");
   btn.type = "button";
